@@ -5,7 +5,7 @@ import { Capacitor } from '@capacitor/core'
 export const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
 // Which screen is visible; CSS in index.html hides controls per state.
-export type ScreenState = 'empty' | 'ready' | 'recording' | 'result'
+export type ScreenState = 'empty' | 'ready' | 'countdown' | 'recording' | 'edit'
 export const setState = (state: ScreenState) => {
   document.body.dataset.state = state
 }
@@ -14,6 +14,7 @@ const logEl = $<HTMLPreElement>('log')
 
 export const log = (msg: string) => {
   logEl.textContent += msg + '\n'
+  console.log(msg) // Capacitor forwards it to the native console in debug builds
 }
 
 // Supplied by the entry module: what only the capture side knows.
@@ -49,7 +50,7 @@ function describeError(err: unknown): string {
   }
 }
 
-/** Copyable report dialog: shared by errors and the result screen's "Log" button. */
+/** Copyable report dialog: shared by errors and the sheet's "Diagnóstico" link. */
 export function showReport(title: string, summary: string, details: string[]) {
   $<HTMLHeadingElement>('errorTitle').textContent = title
   $<HTMLParagraphElement>('errorSummary').textContent = summary
@@ -67,7 +68,6 @@ export function showReport(title: string, summary: string, details: string[]) {
   if (!errorDialog.open) errorDialog.showModal()
 }
 
-$<HTMLButtonElement>('showLog').addEventListener('click', () => showReport('Log técnico', '', []))
 
 /** Full report: where it failed, the error, the device and the whole log. */
 export function showError(err: unknown, step = 'unknown step') {

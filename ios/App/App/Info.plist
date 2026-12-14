@@ -28,6 +28,8 @@
 	<string>Records your face for the reaction.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Records your voice for the reaction.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Salva o vídeo da sua reação no app Fotos.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

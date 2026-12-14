@@ -63,6 +63,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const slop = b.d * 0.15 // fingers are bigger than the ring
   if (p.x < b.x - slop || p.x > b.x + b.d + slop || p.y < b.y - slop || p.y > b.y + b.d + slop) return
   grab = { dx: p.x - b.x, dy: p.y - b.y }
+  $('dragHint').hidden = true
   canvas.setPointerCapture(e.pointerId)
 })
 canvas.addEventListener('pointermove', (e) => {
@@ -77,9 +78,17 @@ canvas.addEventListener('pointermove', (e) => {
 })
 for (const type of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(type, () => (grab = null))
 
+/** Frames composited so far, to tell a stalled draw loop from a frozen camera. */
+export let framesDrawn = 0
+
 function draw() {
+  framesDrawn++
   const W = canvas.width
   const H = canvas.height
+  // Clear first: while the source has no decoded frame, drawImage(media) paints nothing
+  // and the bubble would leave a trail.
+  g.fillStyle = '#141225'
+  g.fillRect(0, 0, W, H)
   g.drawImage(media, 0, 0, W, H)
   const { x, y, d } = bubbleRect()
   if (camera.readyState >= 2) {
@@ -95,7 +104,7 @@ function draw() {
     g.drawImage(camera, (cw - side) / 2, (ch - side) / 2, side, side, 0, 0, d, d)
     g.restore()
   } else {
-    // Camera opens on record; show where it will land.
+    // Camera not open yet; show where it will land.
     g.beginPath()
     g.ellipse(x + d / 2, y + d / 2, d / 2, d / 2, 0, 0, Math.PI * 2)
     g.fillStyle = 'rgba(20,18,37,.55)'

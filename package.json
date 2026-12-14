@@ -16,6 +16,7 @@
     "@capacitor/filesystem": "^7.1.9",
     "@capacitor/ios": "^7.6.11",
     "@capacitor/share": "^7.0.4",
+    "mediabunny": "^1.66.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

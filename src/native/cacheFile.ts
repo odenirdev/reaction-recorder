@@ -13,15 +13,22 @@ function toBase64(blob: Blob): Promise<string> {
 }
 
 /** Writes a blob to the app cache in chunks, so native code can read it. Returns its file:// URI. */
-export async function writeToCache(blob: Blob, path: string): Promise<string> {
+export async function writeToCache(
+  blob: Blob,
+  path: string,
+  onProgress?: (fraction: number) => void,
+): Promise<string> {
+  const report = (bytes: number) => onProgress?.(Math.min(1, bytes / blob.size))
   const { uri } = await Filesystem.writeFile({
     path,
     data: await toBase64(blob.slice(0, CHUNK_BYTES)),
     directory: Directory.Cache,
     recursive: true,
   })
+  report(CHUNK_BYTES)
   for (let at = CHUNK_BYTES; at < blob.size; at += CHUNK_BYTES) {
     await Filesystem.appendFile({ path, data: await toBase64(blob.slice(at, at + CHUNK_BYTES)), directory: Directory.Cache })
+    report(at + CHUNK_BYTES)
   }
   return uri
 }

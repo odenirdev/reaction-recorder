@@ -43,3 +43,24 @@ Run each route: wired headphones, AirPods, speaker.
 - Mic audible:
 - No echo/doubling:
 - A/V in sync (clap test):
+
+## Post-record edit step
+
+Automated run on 2026-12-14: headless Chromium (desktop), fake camera and mic, ~4 s takes.
+
+- Ready → countdown → cancel → countdown → record → edit → save → "Novo vídeo": works.
+- Web voice offset: −25 ms (was +115…129 ms with `getOutputTimestamp()`, which adds output latency).
+- AudioWorklet capture: works in Chromium.
+- WebCodecs audio: AAC in mp4 and Opus in WebM both encode; export took 0.1–0.2 s.
+- Silent source: "Sem áudio", Vídeo disabled, export works.
+- Double tap on "Salvar": one download.
+
+Not verified — needs a real device and ears:
+
+- Preview lip sync, +12 dB without audible clipping, fast scrub/play never doubling the voice.
+- Exported mix matches the preview by ear.
+- Real camera/mic in desktop Chrome; iPhone Safari (AudioWorklet, AAC encoder, `voiceOffsetSec`).
+- iOS app (only compiled): `decodeAudioData` of the native CAF (time: —), of a large source video (—),
+  WAV write over the bridge (—), export time for ~1 min and ~5 min takes (—), share sheet,
+  session gate with the camera open at Ready, headphones chip, cancel during countdown,
+  `voiceOffsetSec` (expected ≈ −3 s), voice meter.

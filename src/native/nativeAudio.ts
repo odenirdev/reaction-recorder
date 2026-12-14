@@ -46,6 +46,8 @@ export interface NativeAudioPlugin {
     event: 'sessionChange',
     fn: (e: { reason: string; session: SessionSnapshot }) => void,
   ): Promise<PluginListenerHandle>
+  /** Voice level while recording: linear RMS 0…1, about 15 per second. */
+  addListener(event: 'level', fn: (e: { rms: number }) => void): Promise<PluginListenerHandle>
   /** The take was discarded (call, Siri, media services reset). */
   addListener(
     event: 'interruption',

@@ -1,68 +1,92 @@
-// Throwaway iOS spike: entry point. Wires the buttons, the file input, the audio sheet
-// and the result screen. See capture.ts (recording) and compositor.ts (canvas).
+// Throwaway iOS spike: entry point and the Ready → countdown → recording → edit flow.
+// See capture.ts (recording), compositor.ts (canvas) and edit.ts (mix preview and save).
 
 import { Capacitor } from '@capacitor/core'
-import { Share } from '@capacitor/share'
+import { formatDb } from '../src/audio/db'
+import { startCountdown } from '../src/countdown'
 import {
+  armRecording,
+  beginRecording,
+  disarmRecording,
+  finishRecording,
   getNativeRoute,
   getStartedAt,
+  interrupted,
   isRecording,
+  onInterruption,
+  onVoiceLevel,
+  openCamera,
   prepareNative,
-  resetStartedAt,
-  setMediaVolume,
-  setMicVolume,
+  releaseCamera,
+  setMicGain,
   setPresence,
-  startNative,
-  startWeb,
-  stopRecording,
-  type NativeFile,
 } from './capture'
 import { bindTimer, canvas, media, startCompositor } from './compositor'
+import { onNewVideoRequested, openEdit } from './edit'
 import { $, configureReport, log, setState, showError, showReport } from './screen'
 
 const fileInput = $<HTMLInputElement>('file')
 const startBtn = $<HTMLButtonElement>('start')
 const stopBtn = $<HTMLButtonElement>('stop')
-const micVolInput = $<HTMLInputElement>('micVol')
-const mediaVolInput = $<HTMLInputElement>('mediaVol')
-const resultEl = $<HTMLDivElement>('resultMedia')
-const downloadLink = $<HTMLAnchorElement>('download')
 const sheet = $<HTMLElement>('sheet')
+const countdownEl = $<HTMLDivElement>('countdown')
+const videoLevelInput = $<HTMLInputElement>('videoLevel')
 const native = Capacitor.isNativePlatform()
 
-bindTimer(getStartedAt)
-configureReport({
-  route: getNativeRoute,
-  recover: () => {
-    if (isRecording()) return
-    startBtn.disabled = false
-    if (document.body.dataset.state === 'recording') setState('ready')
-  },
-})
+const state = () => document.body.dataset.state
+
+// --- audio sheet ---
 
 $<HTMLButtonElement>('openSheet').addEventListener('click', () => (sheet.hidden = false))
 $<HTMLButtonElement>('closeSheet').addEventListener('click', () => (sheet.hidden = true))
-$<HTMLButtonElement>('again').addEventListener('click', () => setState('ready'))
-$<HTMLButtonElement>('showLog').addEventListener('click', () => showReport('Log técnico', '', []))
+$<HTMLButtonElement>('diagnostics').addEventListener('click', () => showReport('Diagnóstico', '', []))
 
-// Two levels for the recording mix only; the speaker always plays the video at full volume.
-function bindVolume(input: HTMLInputElement, labelId: string, digits: number, set: (v: number) => void) {
-  const label = $<HTMLSpanElement>(labelId)
-  input.addEventListener('input', () => {
-    const v = Number(input.value)
-    label.textContent = v.toFixed(digits)
-    set(v)
-  })
+function bindSlider(id: string, format: (v: number) => string, apply: (v: number) => void) {
+  const input = $<HTMLInputElement>(id)
+  const update = () => {
+    $(`${id}Val`).textContent = format(Number(input.value))
+    apply(Number(input.value))
+  }
+  input.addEventListener('input', update)
+  update() // the browser may restore a value across reloads
 }
-bindVolume(micVolInput, 'micVolVal', 1, setMicVolume)
-bindVolume(mediaVolInput, 'mediaVolVal', 2, setMediaVolume)
-
+bindSlider('micGain', formatDb, setMicGain)
+bindSlider('videoLevel', formatDb, () => {})
 // Presence boost on the voice to offset the highs iOS voice processing cuts.
-const presenceInput = $<HTMLInputElement>('presence')
-presenceInput.addEventListener('input', () => {
-  $<HTMLSpanElement>('presenceVal').textContent = `${presenceInput.value} dB`
-  setPresence(Number(presenceInput.value))
-})
+bindSlider('presence', (v) => `${v} dB`, setPresence)
+
+// --- ready ---
+
+/** Live camera for positioning the bubble; on iOS the audio session is configured first. */
+async function openReady() {
+  setState('ready')
+  // On iOS the session must be configured before the mic can start.
+  startBtn.disabled = native
+  if (native) {
+    try {
+      $('routeHint').hidden = (await prepareNative()) !== 'speaker'
+    } catch (e) {
+      return showError(e, 'prepare audio session')
+    } finally {
+      startBtn.disabled = false
+    }
+  }
+  await openCamera().catch((e: unknown) => showError(e, 'open camera'))
+}
+
+// iOS decodes no frame of a video that never played: play it muted for an instant.
+async function primeFirstFrame() {
+  media.muted = true
+  try {
+    await media.play()
+    media.pause()
+    media.currentTime = 0
+  } catch (e) {
+    log(`first frame: ${(e as Error).name}: ${(e as Error).message}`)
+  } finally {
+    media.muted = false
+  }
+}
 
 fileInput.addEventListener('change', () => {
   const file = fileInput.files?.[0]
@@ -75,48 +99,110 @@ fileInput.addEventListener('change', () => {
       canvas.width = Math.floor((media.videoWidth * scale) / 2) * 2
       canvas.height = Math.floor((media.videoHeight * scale) / 2) * 2
       log(`source ${media.videoWidth}x${media.videoHeight} → canvas ${canvas.width}x${canvas.height}`)
-      startBtn.disabled = false
-      setState('ready')
-      if (native) prepareNative().catch((e: unknown) => showError(e, 'prepare audio session'))
+      void openReady()
     },
     { once: true },
   )
   // Keep the compositor running from the first frame so the bubble can be positioned before recording.
   media.addEventListener('loadeddata', startCompositor, { once: true })
+  void primeFirstFrame()
 })
 
-startBtn.addEventListener('click', () => {
-  if (native) return void startNative(showResult).catch((e: unknown) => showError(e, 'start recording'))
-  startWeb(showResult)
-})
+// --- countdown and recording ---
 
-function showResult(take: Blob | NativeFile, extras: HTMLElement[] = []) {
-  const secs = ((performance.now() - getStartedAt()) / 1000).toFixed(1)
-  const out = document.createElement('video')
-  out.controls = true
-  out.playsInline = true
-  if (take instanceof Blob) {
-    log(`recorder.mimeType: ${take.type}\nsize: ${(take.size / 1e6).toFixed(2)} MB\nwall duration: ${secs}s`)
-    out.src = URL.createObjectURL(take)
-    downloadLink.href = out.src
-    downloadLink.download = `spike.${take.type.includes('mp4') ? 'mp4' : 'webm'}`
-    downloadLink.onclick = null
-  } else {
-    log(`composed: ${take.path}\nwall duration: ${secs}s`)
-    out.src = Capacitor.convertFileSrc(take.path)
-    // A WebView download cannot reach Photos; the share sheet has "Save Video".
-    downloadLink.removeAttribute('href')
-    downloadLink.onclick = (e) => {
-      e.preventDefault()
-      Share.share({ files: [take.uri] }).catch((err: unknown) => showError(err, 'share'))
-    }
-  }
-  out.addEventListener('loadedmetadata', () => log(`result duration: ${out.duration}s, ${out.videoWidth}x${out.videoHeight}`))
-  resultEl.replaceChildren(out, ...extras)
-  resetStartedAt()
-  startBtn.disabled = false
-  stopBtn.disabled = true
-  setState('result')
+// Identifies the Record tap in progress, so a late promise from a cancelled one is ignored.
+let attempt: object | undefined
+let countdown: { cancel(): void } | undefined
+let finishing = false
+
+function record() {
+  sheet.hidden = true
+  const armed = armRecording() // first, so it runs inside the tap
+  const mine = (attempt = {})
+  countdownEl.textContent = ''
+  setState('countdown')
+  startBtn.ariaLabel = 'Cancelar'
+  armed.then(
+    () => {
+      if (attempt !== mine) return
+      countdown = startCountdown({
+        from: 3,
+        onTick: (n) => (countdownEl.textContent = String(n)),
+        onDone: () => void begin(mine),
+      })
+    },
+    (e: unknown) => {
+      if (attempt !== mine) return
+      void abort()
+      showError(e, 'start recording')
+    },
+  )
 }
 
-stopBtn.addEventListener('click', stopRecording)
+/** Back to Ready without a take. */
+async function abort() {
+  attempt = undefined
+  countdown?.cancel()
+  setState('ready')
+  startBtn.ariaLabel = 'Gravar'
+  startBtn.disabled = true
+  await disarmRecording()
+  startBtn.disabled = false
+}
+
+async function begin(mine: object) {
+  setState('recording')
+  startBtn.ariaLabel = 'Gravar'
+  stopBtn.disabled = true
+  $('timer').textContent = '● 0:00'
+  try {
+    await beginRecording(() => void finish())
+    if (attempt === mine) stopBtn.disabled = false
+    else if (!finishing) await disarmRecording() // aborted while the recorders were starting
+  } catch (e) {
+    void abort()
+    showError(e, 'start recording')
+  }
+}
+
+async function finish() {
+  if (finishing) return
+  finishing = true
+  attempt = undefined
+  sheet.hidden = true
+  stopBtn.disabled = true
+  const done = finishRecording()
+  $('timer').textContent = 'Preparando…'
+  try {
+    const take = await done
+    releaseCamera()
+    openEdit(take, Number(videoLevelInput.value))
+  } catch (e) {
+    void openReady()
+    showError(e, 'finish recording')
+  } finally {
+    finishing = false
+  }
+}
+
+startBtn.addEventListener('click', () => (state() === 'countdown' ? void abort() : record()))
+stopBtn.addEventListener('click', () => void finish())
+onNewVideoRequested(() => void openReady())
+
+onVoiceLevel((fill) => ($('meterFill').style.transform = `scaleX(${fill})`))
+onInterruption(() => {
+  if (isRecording()) return void finish() // finishRecording() reports it
+  if (state() !== 'countdown' && state() !== 'recording') return
+  void abort()
+  showError(interrupted(), 'recording interrupted')
+})
+
+bindTimer(getStartedAt)
+configureReport({
+  route: getNativeRoute,
+  // An unexpected error must not leave the screen stuck between states.
+  recover: () => {
+    if (isRecording() || finishing) return
+    if (state() === 'countdown' || state() === 'recording') void abort()
+  },
+})

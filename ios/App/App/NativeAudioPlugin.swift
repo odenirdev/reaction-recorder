@@ -40,6 +40,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private static let firstBufferTimeout: TimeInterval = 2
+    private static let levelInterval: TimeInterval = 1.0 / 15
 
     private let session = AVAudioSession.sharedInstance()
     private let queue = DispatchQueue(label: "native-audio")
@@ -276,11 +277,29 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         let file = try AVAudioFile(forWriting: url, settings: format.settings,
                                    commonFormat: format.commonFormat, interleaved: format.isInterleaved)
         let take = Take(engine: engine, file: file)
+        var lastLevelAt: TimeInterval = 0 // only touched on the tap thread
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, time in
-            self?.queue.async { self?.write(buffer, at: time, into: take) }
+            let now = AVAudioTime.seconds(forHostTime: time.hostTime)
+            var level: Float?
+            if now - lastLevelAt >= Self.levelInterval {
+                lastLevelAt = now
+                level = Self.rms(of: buffer)
+            }
+            self?.queue.async {
+                if let level { self?.notifyListeners("level", data: ["rms": level]) }
+                self?.write(buffer, at: time, into: take)
+            }
         }
         engine.prepare()
         return take
+    }
+
+    /// Linear RMS of the first channel, for the voice meter.
+    private static func rms(of buffer: AVAudioPCMBuffer) -> Float? {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
+        var sum: Float = 0
+        for i in 0..<Int(buffer.frameLength) { sum += samples[i] * samples[i] }
+        return (sum / Float(buffer.frameLength)).squareRoot()
     }
 
     private func write(_ buffer: AVAudioPCMBuffer, at time: AVAudioTime, into take: Take) {
