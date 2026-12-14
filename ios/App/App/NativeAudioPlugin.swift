@@ -6,7 +6,8 @@ import Capacitor
 /// Session per route (docs/superpowers/specs/2026-12-13-ios-native-audio-design.md):
 /// - headphones / Bluetooth: `.videoRecording`, no voice processing → full-band voice;
 /// - speaker: voice processing on, so the mic does not re-record the video from the speaker.
-/// The built-in mic is always the input (never the headset's call-quality HFP mic).
+/// The input is the built-in bottom mic, the one iPhones use for calls, unless the user
+/// picks a wired/USB headset mic (never the call-quality Bluetooth HFP mic).
 ///
 /// The mic is written losslessly (the tap's own PCM, CAF); encoding happens once, at compose.
 @objc(NativeAudioPlugin)
@@ -15,6 +16,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "NativeAudio"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "prepare", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setMic", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "startMic", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopMic", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "diagnostics", returnType: CAPPluginReturnPromise),
@@ -46,6 +48,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     private let queue = DispatchQueue(label: "native-audio")
     private var route: Route = .speaker
     private var take: Take?
+    private var useHeadsetMic = false
 
     override public func load() {
         let center = NotificationCenter.default
@@ -63,9 +66,25 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         queue.async {
             do {
                 self.route = try self.configureSession()
-                call.resolve(["route": self.route.rawValue, "session": self.snapshot()])
+                call.resolve([
+                    "route": self.route.rawValue,
+                    "headsetMic": self.headsetPort() != nil,
+                    "session": self.snapshot(),
+                ])
             } catch {
                 call.reject("prepare failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc func setMic(_ call: CAPPluginCall) {
+        queue.async {
+            self.useHeadsetMic = call.getBool("headset") ?? false
+            do {
+                try self.selectMic()
+                call.resolve(self.snapshot())
+            } catch {
+                call.reject("setMic failed: \(error.localizedDescription)")
             }
         }
     }
@@ -244,10 +263,32 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             try session.setCategory(.playAndRecord, mode: .default,
                                     options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers])
         }
-        if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
-            try session.setPreferredInput(builtIn)
-        }
+        // An unplugged headset forgets the choice, so plugging one in asks again.
+        if headsetPort() == nil { useHeadsetMic = false }
+        try selectMic()
         return route
+    }
+
+    private func headsetPort() -> AVAudioSessionPortDescription? {
+        session.availableInputs?.first { $0.portType == .headsetMic || $0.portType == .usbAudio }
+    }
+
+    private func selectMic() throws {
+        if useHeadsetMic, let headset = headsetPort() {
+            try session.setPreferredInput(headset)
+        } else {
+            try selectBottomMic()
+        }
+    }
+
+    /// Choosing only the built-in port lets the mode pick the mic (`.videoRecording`
+    /// picks one near the camera, at the top of the device).
+    private func selectBottomMic() throws {
+        guard let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) else { return }
+        try session.setPreferredInput(builtIn)
+        if let bottom = builtIn.dataSources?.first(where: { $0.orientation == .bottom }) {
+            try builtIn.setPreferredDataSource(bottom)
+        }
     }
 
     private static func detectRoute(_ route: AVAudioSessionRouteDescription) -> Route {
@@ -267,6 +308,8 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         try input.setVoiceProcessingEnabled(route == .speaker)
+        // Again here: opening the camera or enabling voice processing can move the input.
+        try selectMic()
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw NSError(domain: "NativeAudio", code: 1,
@@ -397,7 +440,10 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             "recording": take != nil,
             "voiceProcessing": take?.engine.inputNode.isVoiceProcessingEnabled ?? false,
         ]
-        if let source = session.inputDataSource?.dataSourceName { data["inputDataSource"] = source }
+        if let source = session.inputDataSource {
+            data["inputDataSource"] = source.dataSourceName
+            if let orientation = source.orientation { data["inputOrientation"] = orientation.rawValue }
+        }
         if let format = take?.file?.processingFormat {
             data["fileFormat"] = "\(format.sampleRate) Hz, \(format.channelCount) ch"
         }

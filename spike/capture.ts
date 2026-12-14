@@ -337,9 +337,10 @@ export function onInterruption(fn: () => void): void {
 }
 
 if (native) {
-  void NativeAudio.addListener('sessionChange', ({ reason, session }) =>
-    log(`sessionChange (${reason}): ${JSON.stringify(session)}`),
-  )
+  void NativeAudio.addListener('sessionChange', ({ reason, session }) => {
+    log(`sessionChange (${reason}): ${JSON.stringify(session)}`)
+    if (reason === 'newDeviceAvailable' || reason === 'oldDeviceUnavailable') onDevicesChanged()
+  })
   void NativeAudio.addListener('interruption', ({ reason, wasRecording }) => {
     log(`interruption (${reason}), take discarded: ${wasRecording}`)
     if (!wasRecording) return
@@ -352,18 +353,32 @@ if (native) {
 }
 
 // Configured as soon as there is something to record, so the route hint shows before Record.
-export async function prepareNative(): Promise<AudioRoute> {
-  const { route, session } = await NativeAudio.prepare()
+export async function prepareNative(): Promise<{ route: AudioRoute; headsetMic: boolean }> {
+  const { route, headsetMic, session } = await NativeAudio.prepare()
   nativeRoute = route
-  log(`native route: ${route}\nsession: ${JSON.stringify(session)}`)
-  return route
+  if (!headsetMic) usingHeadsetMic = false
+  log(`native route: ${route}, headset mic: ${headsetMic}\nsession: ${JSON.stringify(session)}`)
+  return { route, headsetMic }
 }
+
+let usingHeadsetMic = false
+export async function setHeadsetMic(headset: boolean): Promise<void> {
+  const session = await NativeAudio.setMic({ headset })
+  usingHeadsetMic = headset
+  log(`headset mic ${headset}: ${JSON.stringify(session)}`)
+}
+
+/** Headphones plugged in or removed. */
+export function onDeviceChange(fn: () => void): void {
+  onDevicesChanged = fn
+}
+let onDevicesChanged: () => void = () => {}
 
 // Logs the gate verdict only when it changes, so polling does not flood the log.
 let lastGate = ''
 async function checkGate(when: string) {
   if (!nativeRoute) return
-  const problems = sessionProblems(nativeRoute, await NativeAudio.diagnostics())
+  const problems = sessionProblems(nativeRoute, await NativeAudio.diagnostics(), usingHeadsetMic)
   const verdict = problems.length ? `FAIL: ${problems.join('; ')}` : 'ok'
   if (verdict !== lastGate) log(`gate (${when}): ${verdict}`)
   lastGate = verdict

@@ -14,6 +14,8 @@ export interface SessionSnapshot {
   /** Port types, e.g. 'Headphones', 'BluetoothA2DPOutput', 'Speaker'. */
   outputs: string[]
   inputDataSource?: string
+  /** Which built-in mic records: 'Bottom', 'Top', 'Front', 'Back'. */
+  inputOrientation?: string
   sampleRate: number
   recording: boolean
   voiceProcessing: boolean
@@ -22,7 +24,10 @@ export interface SessionSnapshot {
 
 export interface NativeAudioPlugin {
   /** Configures the session for the current output route. Call before startMic. */
-  prepare(): Promise<{ route: AudioRoute; session: SessionSnapshot }>
+  /** `headsetMic`: a wired/USB headset mic is available to pick with setMic. */
+  prepare(): Promise<{ route: AudioRoute; headsetMic: boolean; session: SessionSnapshot }>
+  /** Records from the headset mic instead of the bottom mic, until it is unplugged. */
+  setMic(opts: { headset: boolean }): Promise<SessionSnapshot>
   /** Resolves once audio flows; `startedAtMs` is the epoch time of the first sample. */
   startMic(): Promise<{ startedAtMs: number }>
   /** `path` is a file path in the app's tmp dir (lossless CAF). */

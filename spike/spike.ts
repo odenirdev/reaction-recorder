@@ -13,11 +13,13 @@ import {
   getStartedAt,
   interrupted,
   isRecording,
+  onDeviceChange,
   onInterruption,
   onVoiceLevel,
   openCamera,
   prepareNative,
   releaseCamera,
+  setHeadsetMic,
   setMicGain,
   setPresence,
 } from './capture'
@@ -55,6 +57,42 @@ bindSlider('videoLevel', formatDb, () => {})
 // Presence boost on the voice to offset the highs iOS voice processing cuts.
 bindSlider('presence', (v) => `${v} dB`, setPresence)
 
+// --- microphone ---
+
+const micCard = $('micCard')
+const headsetMicInput = $<HTMLInputElement>('headsetMic')
+// Unset until the user answers the card; unanswered records from the iPhone.
+let headsetAnswer: boolean | undefined
+
+async function prepareAudio() {
+  const { route, headsetMic } = await prepareNative()
+  if (!headsetMic) headsetAnswer = undefined
+  $('routeHint').hidden = route !== 'speaker'
+  micCard.hidden = !headsetMic || headsetAnswer !== undefined
+  $('headsetMicRow').hidden = !headsetMic
+  $('dragHint').hidden = !micCard.hidden
+  headsetMicInput.checked = headsetAnswer === true
+}
+
+async function chooseMic(headset: boolean) {
+  try {
+    await setHeadsetMic(headset)
+    headsetAnswer = headset
+  } catch (e) {
+    showError(e, 'choose microphone')
+  }
+  headsetMicInput.checked = headsetAnswer === true
+  micCard.hidden = headsetAnswer !== undefined || micCard.hidden
+  $('dragHint').hidden = !micCard.hidden
+}
+
+$<HTMLButtonElement>('useHeadsetMic').addEventListener('click', () => void chooseMic(true))
+$<HTMLButtonElement>('usePhoneMic').addEventListener('click', () => void chooseMic(false))
+headsetMicInput.addEventListener('change', () => void chooseMic(headsetMicInput.checked))
+onDeviceChange(() => {
+  if (state() === 'ready') void prepareAudio().catch((e: unknown) => showError(e, 'prepare audio session'))
+})
+
 // --- ready ---
 
 /** Live camera for positioning the bubble; on iOS the audio session is configured first. */
@@ -64,7 +102,7 @@ async function openReady() {
   startBtn.disabled = native
   if (native) {
     try {
-      $('routeHint').hidden = (await prepareNative()) !== 'speaker'
+      await prepareAudio()
     } catch (e) {
       return showError(e, 'prepare audio session')
     } finally {

@@ -109,7 +109,7 @@ interface NativeAudioPlugin {
 ## Builder's calls (proposed, open to correction)
 
 - **Speaker route records with voice processing on**, plus the headphone hint, instead of blocking recording without headphones. Reason: recording still works for a quick take; bleed-free is better than muffled-free when the speaker plays.
-- **Built-in mic always**, even when wired headphones have a mic. Reason: one consistent sound; the headset mic on Bluetooth is call-quality anyway.
+- **Built-in bottom mic by default.** With a wired/USB headset that has a mic, the record screen asks whether to use it (unanswered = iPhone); unplugging forgets the choice. Bluetooth mics are never offered: they are call-quality (HFP).
 - **Sync clock:** both sides report epoch ms (`Date.now()` / `Date().timeIntervalSince1970`). A constant correction (ms) is tuned with the clap test and kept in config.
 - **Route change mid-recording** (e.g. headphones unplugged): keep recording with the session chosen at start; no mode switch. **Interruption** (call, Siri): stop the take, discard it, show a message.
 - **Volumes:** the old 3.6 / 0.6 mix was tuned for processed audio and does not carry over. Re-tune on device; start at mic 1.0, source 0.6.

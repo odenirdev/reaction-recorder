@@ -39,6 +39,21 @@ describe('sessionProblems', () => {
     expect(sessionProblems('bluetooth', s)).toEqual([expect.stringContaining('input')])
   })
 
+  it('fails when another built-in mic than the bottom one records', () => {
+    expect(sessionProblems('headphones', { ...headphones, inputOrientation: 'Top' })).toEqual([
+      expect.stringContaining('mic orientation'),
+    ])
+    expect(sessionProblems('headphones', { ...headphones, inputOrientation: 'Bottom' })).toEqual([])
+  })
+
+  it('expects the headset mic once the user picks it', () => {
+    const wired = { ...headphones, inputs: ['MicrophoneWired'] }
+    expect(sessionProblems('headphones', wired, true)).toEqual([])
+    expect(sessionProblems('headphones', { ...headphones, inputs: ['USBAudio'] }, true)).toEqual([])
+    expect(sessionProblems('headphones', headphones, true)).toEqual([expect.stringContaining('input')])
+    expect(sessionProblems('headphones', wired)).toEqual([expect.stringContaining('input')])
+  })
+
   it('expects voice processing on and any mode on the speaker route', () => {
     const speaker = { ...headphones, mode: 'AVAudioSessionModeDefault', outputs: ['Speaker'], voiceProcessing: true }
     expect(sessionProblems('speaker', speaker)).toEqual([])

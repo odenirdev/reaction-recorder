@@ -129,6 +129,25 @@
       }
       #dragHint { bottom: calc(var(--safe-bottom) + 160px); }
       #routeHint { bottom: calc(var(--safe-bottom) + 112px); }
+      #micCard {
+        position: absolute;
+        left: 50%;
+        bottom: calc(var(--safe-bottom) + 112px);
+        transform: translateX(-50%);
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        width: max-content;
+        padding: 14px 18px;
+        border-radius: 18px;
+        background: var(--sheet);
+      }
+      #micCard p { width: 100%; margin: 0; text-align: center; font-weight: 600; }
+      #micCard button { min-width: 96px; padding: 10px 16px; border: 0; border-radius: 999px; background: var(--line); }
+      #micCard #useHeadsetMic { background: #fff; color: var(--ink); font-weight: 600; }
+      .toggle { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; }
+      .toggle input { width: 20px; height: 20px; accent-color: var(--tally); }
       #countdown {
         position: absolute;
         inset: 0;
@@ -250,11 +269,11 @@
       #errorDialog #copyError { background: #fff; color: var(--ink); font-weight: 600; }
 
       /* Which controls each screen shows. */
-      [data-state='empty'] :is(#canvas, .top, .rec, #edit, #countdown, #meter, #dragHint, #routeHint),
+      [data-state='empty'] :is(#canvas, .top, .rec, #edit, #countdown, #meter, #dragHint, #routeHint, #micCard),
       [data-state='ready'] :is(#empty, #timer, #stop, #edit, #countdown, #meter),
-      [data-state='countdown'] :is(#empty, .top, #stop, #edit, #meter, #dragHint, #routeHint),
-      [data-state='recording'] :is(#empty, #change, #start, #edit, #countdown, #dragHint, #routeHint),
-      [data-state='edit'] :is(#empty, #canvas, .top, .rec, #countdown, #meter, #dragHint, #routeHint) {
+      [data-state='countdown'] :is(#empty, .top, #stop, #edit, #meter, #dragHint, #routeHint, #micCard),
+      [data-state='recording'] :is(#empty, #change, #start, #edit, #countdown, #dragHint, #routeHint, #micCard),
+      [data-state='edit'] :is(#empty, #canvas, .top, .rec, #countdown, #meter, #dragHint, #routeHint, #micCard) {
         display: none;
       }
       [hidden] { display: none !important; }
@@ -281,6 +300,11 @@
 
     <span id="dragHint" class="chip float">Arraste sua câmera para posicionar</span>
     <span id="routeHint" class="chip float" hidden>Use fones para o melhor áudio</span>
+    <div id="micCard" role="group" aria-labelledby="micCardTitle" hidden>
+      <p id="micCardTitle">Usar o mic do fone?</p>
+      <button id="useHeadsetMic" type="button">Usar</button>
+      <button id="usePhoneMic" type="button">Não</button>
+    </div>
     <div id="countdown" aria-live="assertive"></div>
     <div id="meter" class="float" aria-hidden="true"><div id="meterFill"></div></div>
 
@@ -326,6 +350,9 @@
       <datalist id="zeroTick"><option value="0"></option></datalist>
       <label class="slider">Brilho da voz <output id="presenceVal">3 dB</output>
         <input id="presence" type="range" min="0" max="9" step="1" value="3" />
+      </label>
+      <label id="headsetMicRow" class="toggle" hidden>Usar mic do fone
+        <input id="headsetMic" type="checkbox" />
       </label>
       <button id="diagnostics" type="button">Diagnóstico ›</button>
     </section>
