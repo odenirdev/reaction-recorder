@@ -48,7 +48,7 @@ let audioCtx: AudioContext | undefined
 let mediaSource: MediaElementAudioSourceNode | undefined
 let micVol: GainNode | undefined
 let mediaVol: GainNode | undefined
-let treble: BiquadFilterNode | undefined
+let presence: BiquadFilterNode | undefined
 let recorder: MediaRecorder | undefined
 let raf = 0
 let startedAt = 0
@@ -66,12 +66,32 @@ function bindVolume(input: HTMLInputElement, labelId: string, digits: number, ge
 bindVolume(micVolInput, 'micVolVal', 1, () => micVol)
 bindVolume(mediaVolInput, 'mediaVolVal', 2, () => mediaVol)
 
-// High-shelf boost on the voice to offset the highs iOS voice processing cuts.
-const trebleInput = $<HTMLInputElement>('treble')
-trebleInput.addEventListener('input', () => {
-  $<HTMLSpanElement>('trebleVal').textContent = `${trebleInput.value} dB`
-  if (treble) treble.gain.value = Number(trebleInput.value)
+// Presence boost on the voice to offset the highs iOS voice processing cuts.
+const presenceInput = $<HTMLInputElement>('presence')
+presenceInput.addEventListener('input', () => {
+  $<HTMLSpanElement>('presenceVal').textContent = `${presenceInput.value} dB`
+  if (presence) presence.gain.value = Number(presenceInput.value)
 })
+
+// Voice dynamics: evens out loud and quiet moments before the mic gain.
+// Web Audio defaults: threshold -24 dB, knee 30, ratio 12, attack 3 ms, release 250 ms.
+function createVoiceCompressor(ctx: AudioContext): DynamicsCompressorNode {
+  const comp = ctx.createDynamicsCompressor()
+  // TODO(user): tune threshold / knee / ratio / attack / release for reactions.
+  return comp
+}
+
+// Brick-wall-ish limiter on the final mix: the sum of mic (up to 4x) and video
+// must never exceed 0 dBFS, or the AAC encoder clips (the "estouro" on laughs).
+function createMixLimiter(ctx: AudioContext): DynamicsCompressorNode {
+  const lim = ctx.createDynamicsCompressor()
+  lim.threshold.value = -3
+  lim.knee.value = 0
+  lim.ratio.value = 20
+  lim.attack.value = 0.001
+  lim.release.value = 0.1
+  return lim
+}
 
 fileInput.addEventListener('change', () => {
   const file = fileInput.files?.[0]
@@ -200,6 +220,8 @@ startBtn.addEventListener('click', () => {
       log(`mic: ${JSON.stringify(mic.getAudioTracks()[0]?.getSettings())}`)
       await camera.play()
       const dest = ctx.createMediaStreamDestination()
+      const mixBus = createMixLimiter(ctx)
+      mixBus.connect(dest)
 
       // Video: full volume to the speaker, adjustable volume into the recording.
       mediaSource ??= ctx.createMediaElementSource(media)
@@ -207,16 +229,27 @@ startBtn.addEventListener('click', () => {
       mediaSource.connect(ctx.destination)
       mediaVol = ctx.createGain()
       mediaVol.gain.value = Number(mediaVolInput.value)
-      mediaSource.connect(mediaVol).connect(dest)
+      mediaSource.connect(mediaVol).connect(mixBus)
 
       // Mic: adjustable volume into the recording only, never to the speaker.
+      // Chain: low cut (rumble/handling) -> presence -> compressor -> gain -> limiter.
+      const lowCut = ctx.createBiquadFilter()
+      lowCut.type = 'highpass'
+      lowCut.frequency.value = 90
+      presence = ctx.createBiquadFilter()
+      presence.type = 'peaking'
+      presence.frequency.value = 4500
+      presence.Q.value = 0.8
+      presence.gain.value = Number(presenceInput.value)
       micVol = ctx.createGain()
       micVol.gain.value = Number(micVolInput.value)
-      treble = ctx.createBiquadFilter()
-      treble.type = 'highshelf'
-      treble.frequency.value = 3000
-      treble.gain.value = Number(trebleInput.value)
-      ctx.createMediaStreamSource(mic).connect(treble).connect(micVol).connect(dest)
+      ctx
+        .createMediaStreamSource(mic)
+        .connect(lowCut)
+        .connect(presence)
+        .connect(createVoiceCompressor(ctx))
+        .connect(micVol)
+        .connect(mixBus)
 
       const mime = MIMES.find((m) => MediaRecorder.isTypeSupported(m))
       log(`mime: ${mime ?? '(browser default)'}`)
