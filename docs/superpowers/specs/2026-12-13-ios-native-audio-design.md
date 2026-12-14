@@ -1,7 +1,7 @@
 # Reaction Recorder — iOS Native Audio Design
 
 Date: 2026-12-13
-Status: draft, awaiting approval
+Status: approved (2026-12-14)
 Amends: `2026-12-13-reaction-recorder-alpha-design.md` (iOS target, audio pipeline, output)
 
 ## Intent

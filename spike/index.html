@@ -169,6 +169,27 @@
       summary { color: var(--muted); cursor: pointer; }
       pre { margin: 8px 0 0; white-space: pre-wrap; font-size: 12px; color: var(--muted); }
 
+      /* Error dialog: full report, copyable, to paste into a bug report. */
+      #errorDialog {
+        width: min(92vw, 560px);
+        max-height: 80vh;
+        padding: 16px 18px;
+        border: 0;
+        border-radius: 18px;
+        background: var(--sheet);
+        color: #fff;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      #errorDialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+      #errorDialog h2 { margin: 0 0 4px; font-size: 16px; }
+      #errorDialog p { margin: 0; color: var(--muted); }
+      #errorText { max-height: 50vh; overflow-y: auto; padding: 10px; border-radius: 10px; background: var(--night); }
+      #errorDialog .actions { position: static; justify-content: flex-end; margin-top: 12px; }
+      #errorDialog .actions > * { flex: 0 1 auto; padding: 10px 16px; border-radius: 999px; }
+      #errorDialog button { padding: 10px 16px; border: 0; border-radius: 999px; background: var(--line); }
+      #errorDialog #copyError { background: #fff; color: var(--ink); font-weight: 600; }
+
       /* Which controls each screen shows. */
       [data-state='empty'] :is(#canvas, .top, .rec, #result),
       [data-state='ready'] :is(#empty, #timer, #stop, #result),
@@ -205,6 +226,7 @@
       <div id="resultMedia"></div>
       <div class="actions">
         <button id="again" type="button">Gravar de novo</button>
+        <button id="showLog" type="button">Log</button>
         <a id="download" href="#">Baixar</a>
       </div>
     </div>
@@ -215,8 +237,8 @@
         <h2>Áudio da gravação</h2>
         <button id="closeSheet" type="button">Fechar</button>
       </div>
-      <label class="slider">Volume do mic <output id="micVolVal">3.6</output>
-        <input id="micVol" type="range" min="0" max="4" step="0.1" value="3.6" />
+      <label class="slider">Volume do mic <output id="micVolVal">1.0</output>
+        <input id="micVol" type="range" min="0" max="2" step="0.1" value="1" />
       </label>
       <label class="slider">Volume do vídeo <output id="mediaVolVal">0.60</output>
         <input id="mediaVol" type="range" min="0" max="1" step="0.05" value="0.6" />
@@ -229,6 +251,16 @@
         <pre id="log"></pre>
       </details>
     </section>
+
+    <dialog id="errorDialog" aria-labelledby="errorTitle">
+      <h2 id="errorTitle">Algo deu errado</h2>
+      <p id="errorSummary"></p>
+      <pre id="errorText"></pre>
+      <div class="actions">
+        <button id="closeError" type="button">Fechar</button>
+        <button id="copyError" type="button">Copiar</button>
+      </div>
+    </dialog>
 
     <script type="module" src="./spike.ts"></script>
   </body>

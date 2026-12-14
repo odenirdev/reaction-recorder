@@ -21,6 +21,17 @@ Procedure: pick a ~15 s screen recording from the gallery, Start, wait, Stop (or
 - Recording mix: mic volume 3.6, video volume 0.6; speaker plays the video at full volume.
 - Known limitation: voice sounds slightly muffled — iOS voice processing (echo cancellation) cuts highs; not fixable from the page (WebKit bugs 192932, 326286). Headphones avoid it. Revisit with a native audio-session plugin in the Capacitor phase.
 
+## iOS app — native audio gate (Capacitor)
+
+Build: `npm run build && npx cap sync ios && npx cap open ios`, run on the iPhone. The app opens the spike; the log (audio sheet) shows `native route`, `gate (...)` and every `sessionChange`.
+Run each route: wired headphones, AirPods, speaker.
+
+- Gate stays `ok` after camera open, video playing, and during the take (wired / AirPods / speaker):
+- Any `sessionChange (categoryChange)` while recording:
+- AirPods: outputs `BluetoothA2DPOutput`, inputs `MicrophoneBuiltIn`:
+- Voice (the `<audio>` under the result) sounds full-band vs. the web recording:
+- `start offset mic − video` (ms):
+
 ## Android (Chrome)
 
 - Android / Chrome version:
