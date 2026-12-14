@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>iOS spike</title>
+    <style>
+      :root {
+        --ink: #26213a;
+        --night: #141225;
+        --sheet: #1d1a33;
+        --line: #2f2a4a;
+        --muted: #b9b3d6;
+        --tally: #ff3b3b;
+        --glass: rgba(20, 18, 37, 0.55);
+        --safe-top: env(safe-area-inset-top, 0px);
+        --safe-bottom: env(safe-area-inset-bottom, 0px);
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      body {
+        position: fixed;
+        inset: 0;
+        height: 100vh;
+        height: 100dvh;
+        background: var(--night);
+        color: #fff;
+        font: 15px/1.4 -apple-system, system-ui, sans-serif;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      button, .chip { font: inherit; color: inherit; cursor: pointer; }
+      :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+      /* Stage: the composited canvas, letterboxed to fit the screen. */
+      #canvas, #result video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+        background: var(--night);
+      }
+      #canvas { object-fit: cover; touch-action: none; }
+
+      /* Empty state */
+      #empty {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        gap: 14px;
+        padding: 24px;
+        text-align: center;
+      }
+      #empty p { margin: 0; color: var(--muted); max-width: 26ch; }
+      .primary {
+        display: inline-block;
+        padding: 14px 22px;
+        border: 0;
+        border-radius: 999px;
+        background: #fff;
+        color: var(--ink);
+        font-weight: 600;
+      }
+      #file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+      /* Top chips */
+      .top {
+        position: absolute;
+        top: calc(var(--safe-top) + 12px);
+        left: 14px;
+        right: 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        pointer-events: none;
+      }
+      .top > * { pointer-events: auto; }
+      .chip {
+        border: 0;
+        border-radius: 999px;
+        padding: 8px 14px;
+        background: var(--glass);
+        -webkit-backdrop-filter: blur(8px);
+        backdrop-filter: blur(8px);
+        font-size: 13px;
+        font-weight: 600;
+      }
+      #timer {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--tally);
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+      }
+      #openSheet { margin-left: auto; }
+
+      /* Record / stop button */
+      .rec {
+        position: absolute;
+        left: 50%;
+        bottom: calc(var(--safe-bottom) + 24px);
+        transform: translateX(-50%);
+        width: 72px;
+        height: 72px;
+        padding: 0;
+        border: 4px solid #fff;
+        border-radius: 50%;
+        background: transparent;
+        display: grid;
+        place-items: center;
+      }
+      .rec::after { content: ''; background: var(--tally); transition: all 0.18s ease; }
+      #start::after { width: 54px; height: 54px; border-radius: 50%; }
+      #stop::after { width: 28px; height: 28px; border-radius: 7px; }
+      .rec:disabled { opacity: 0.4; }
+
+      /* Result */
+      #result { position: absolute; inset: 0; background: var(--night); }
+      /* Keep the player's native controls clear of the action buttons. */
+      #result video { top: var(--safe-top); height: calc(100% - var(--safe-top) - var(--safe-bottom) - 84px); }
+      .actions {
+        position: absolute;
+        left: 14px;
+        right: 14px;
+        bottom: calc(var(--safe-bottom) + 18px);
+        display: flex;
+        gap: 10px;
+      }
+      .actions > * {
+        flex: 1;
+        padding: 14px;
+        border: 0;
+        border-radius: 14px;
+        text-align: center;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      #again { background: var(--line); }
+      #download { background: #fff; color: var(--ink); }
+
+      /* Audio sheet */
+      #sheet {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        max-height: 75%;
+        overflow-y: auto;
+        padding: 10px 18px calc(var(--safe-bottom) + 18px);
+        background: var(--sheet);
+        border-radius: 18px 18px 0 0;
+        box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.4);
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      .grabber { width: 36px; height: 5px; margin: 0 auto 10px; border-radius: 3px; background: var(--line); }
+      .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+      .sheet-head h2 { margin: 0; font-size: 16px; }
+      #closeSheet { border: 0; background: none; color: var(--muted); padding: 6px 0 6px 12px; }
+      .slider { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding: 10px 0; }
+      .slider output { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+      .slider input { grid-column: 1 / 3; width: 100%; accent-color: var(--tally); }
+      details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+      summary { color: var(--muted); cursor: pointer; }
+      pre { margin: 8px 0 0; white-space: pre-wrap; font-size: 12px; color: var(--muted); }
+
+      /* Which controls each screen shows. */
+      [data-state='empty'] :is(#canvas, .top, .rec, #result),
+      [data-state='ready'] :is(#empty, #timer, #stop, #result),
+      [data-state='recording'] :is(#empty, #change, #start, #result),
+      [data-state='result'] :is(#empty, .top, .rec) {
+        display: none;
+      }
+      [hidden] { display: none !important; }
+
+      @media (prefers-reduced-motion: reduce) {
+        .rec::after { transition: none; }
+      }
+    </style>
+  </head>
+  <body data-state="empty">
+    <canvas id="canvas"></canvas>
+
+    <div id="empty">
+      <p>Escolha uma gravação de tela ou outro vídeo para reagir.</p>
+      <label class="primary" for="file">Escolher vídeo</label>
+    </div>
+    <input id="file" type="file" accept="video/*" />
+
+    <div class="top">
+      <label id="change" class="chip" for="file">Trocar vídeo</label>
+      <span id="timer" class="chip">● 0:00</span>
+      <button id="openSheet" class="chip" type="button">Áudio</button>
+    </div>
+
+    <button id="start" class="rec" type="button" aria-label="Gravar" disabled></button>
+    <button id="stop" class="rec" type="button" aria-label="Parar" disabled></button>
+
+    <div id="result">
+      <div id="resultMedia"></div>
+      <div class="actions">
+        <button id="again" type="button">Gravar de novo</button>
+        <a id="download" href="#">Baixar</a>
+      </div>
+    </div>
+
+    <section id="sheet" hidden aria-label="Ajustes de áudio">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <h2>Áudio da gravação</h2>
+        <button id="closeSheet" type="button">Fechar</button>
+      </div>
+      <label class="slider">Volume do mic <output id="micVolVal">3.6</output>
+        <input id="micVol" type="range" min="0" max="4" step="0.1" value="3.6" />
+      </label>
+      <label class="slider">Volume do vídeo <output id="mediaVolVal">0.60</output>
+        <input id="mediaVol" type="range" min="0" max="1" step="0.05" value="0.6" />
+      </label>
+      <label class="slider">Agudos da voz <output id="trebleVal">0 dB</output>
+        <input id="treble" type="range" min="0" max="12" step="1" value="0" />
+      </label>
+      <details id="logBox">
+        <summary>Log técnico</summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+
+    <script type="module" src="./spike.ts"></script>
+  </body>
+</html>
