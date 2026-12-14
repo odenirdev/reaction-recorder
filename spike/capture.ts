@@ -1,10 +1,9 @@
 // Recording: live camera, mic arming and the video-only canvas recorder. A finished
 // recording becomes a Take. The iOS app records the mic natively (NativeAudioPlugin.swift);
-// the web captures the processed voice as PCM.
+// the web captures it as PCM. Both record it unprocessed: the voice chain lives in the mixer.
 
 import { Capacitor } from '@capacitor/core'
 import { dbToGain, meterFill, rms } from '../src/audio/db'
-import { createVoiceCompressor, withoutMakeupGain } from '../src/audio/dynamics'
 import { decodeOptional } from '../src/audio/mix'
 import { createPcmCapture, type PcmCapture } from '../src/audio/pcmCapture'
 import { processedPerfMs, recorderOffsetSec, type Take } from '../src/audio/take'
@@ -27,23 +26,21 @@ const fileInput = $<HTMLInputElement>('file')
 const native = Capacitor.isNativePlatform()
 
 let audioCtx: AudioContext | undefined
-/** One context for decoding, the web voice chain and the edit preview. */
+/** One context for decoding, the web mic and the edit preview. */
 export const audioContext = () => (audioCtx ??= new AudioContext())
 
 let startedAt = 0
 export const getStartedAt = () => startedAt
 
-// --- sheet settings, applied live where the web chain exists ---
+// --- sheet settings, applied by the mixer ---
 
 let micGainDb = 0
 let presenceDb = 0
 export function setMicGain(db: number) {
   micGainDb = db
-  if (web) web.micGain.gain.value = dbToGain(db)
 }
 export function setPresence(db: number) {
   presenceDb = db
-  if (web) web.presence.gain.value = db
 }
 
 // --- camera ---
@@ -102,7 +99,7 @@ export function releaseCamera(): void {
 
 // --- arming the mic ---
 
-let web: { mic: MediaStream; presence: BiquadFilterNode; micGain: GainNode; analyser: AnalyserNode; pcm: PcmCapture } | undefined
+let web: { mic: MediaStream; analyser: AnalyserNode; pcm: PcmCapture } | undefined
 let mediaSource: MediaElementAudioSourceNode | undefined
 let micStartedAtMs = 0
 let armed: Promise<void> | undefined
@@ -132,22 +129,11 @@ async function armWeb(ctx: AudioContext, request: Promise<MediaStream>): Promise
     mediaSource.disconnect()
     mediaSource.connect(ctx.destination)
 
-    // Mic, never to the speaker: low cut (rumble/handling) -> presence -> compressor -> gain.
-    const lowCut = ctx.createBiquadFilter()
-    lowCut.type = 'highpass'
-    lowCut.frequency.value = 90
-    const presence = ctx.createBiquadFilter()
-    presence.type = 'peaking'
-    presence.frequency.value = 4500
-    presence.Q.value = 0.8
-    presence.gain.value = presenceDb
-    const micGain = ctx.createGain()
-    micGain.gain.value = dbToGain(micGainDb)
+    // Mic, never to the speaker.
+    const input = ctx.createMediaStreamSource(mic)
     const analyser = ctx.createAnalyser()
-    const voiceComp = createVoiceCompressor(ctx)
-    ctx.createMediaStreamSource(mic).connect(lowCut).connect(presence).connect(voiceComp)
-    withoutMakeupGain(ctx, voiceComp).connect(micGain).connect(analyser)
-    web = { mic, presence, micGain, analyser, pcm: await createPcmCapture(ctx, micGain) }
+    input.connect(analyser)
+    web = { mic, analyser, pcm: await createPcmCapture(ctx, input) }
   } catch (e) {
     mic.getTracks().forEach((t) => t.stop())
     throw e
@@ -206,7 +192,7 @@ function meterLoop(analyser: AnalyserNode) {
   const samples = new Float32Array(analyser.fftSize)
   const tick = () => {
     analyser.getFloatTimeDomainData(samples)
-    voiceLevel(meterFill(rms(samples)))
+    voiceLevel(meterFill(rms(samples) * dbToGain(micGainDb)))
     meterFrame = requestAnimationFrame(tick)
   }
   tick()
@@ -293,7 +279,6 @@ export async function finishRecording(): Promise<Take> {
     const video = new Blob(current.chunks, { type: current.recorder.mimeType || 'video/mp4' })
     let voice: AudioBuffer
     let voiceOffsetSec: number
-    let voicePreGainDb = 0
     if (native) {
       if (interruption) throw interrupted()
       const mic = await NativeAudio.stopMic()
@@ -302,7 +287,6 @@ export async function finishRecording(): Promise<Take> {
       voice = await ctx.decodeAudioData(data)
       log(`mic: ${mic.durationMs.toFixed(0)} ms, decoded in ${(performance.now() - decodeStart).toFixed(0)} ms`)
       voiceOffsetSec = micOffsetSec(micStartedAtMs, current.startedAtMs)
-      voicePreGainDb = micGainDb
     } else {
       if (!web) throw new Error('the mic is not open')
       voice = await web.pcm.stop()
@@ -316,7 +300,8 @@ export async function finishRecording(): Promise<Take> {
         `sourceStartSec ${current.sourceStartSec.toFixed(3)}, source decoded in ${(performance.now() - sourceStart).toFixed(0)} ms, ` +
         `video ${video.type} ${(video.size / 1e6).toFixed(2)} MB`,
     )
-    return { video, voice, source, voiceOffsetSec, sourceStartSec: current.sourceStartSec, durationSec, voicePreGainDb }
+    const { sourceStartSec } = current
+    return { video, voice, source, voiceOffsetSec, sourceStartSec, durationSec, micGainDb, presenceDb }
   } finally {
     recording = undefined
     armed = undefined

@@ -12,8 +12,10 @@ export interface Take {
   sourceStartSec: number
   /** Take length (recorder start → stop). */
   durationSec: number
-  /** iOS: "Ganho do mic". Web: 0, already applied while recording. */
-  voicePreGainDb: number
+  /** "Ganho do mic". The voice is recorded without it. */
+  micGainDb: number
+  /** "Brilho da voz": presence boost applied by the mixer. */
+  presenceDb: number
 }
 
 /**

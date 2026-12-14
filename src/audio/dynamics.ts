@@ -1,8 +1,8 @@
-// Web Audio dynamics shared by the live capture chain and the mixer.
+// Web Audio dynamics for the mixer.
 
 // DynamicsCompressorNode always applies automatic makeup gain, (1 / fullRangeGain)^0.6,
 // where fullRangeGain is the curve's gain at a 0 dBFS input. Stacked compressors therefore
-// keep raising the level on their own (that, plus a 3.6x mic default, caused the clipping).
+// keep raising the level on their own.
 // Returns a GainNode, fed by `comp`, that cancels the makeup so the node only compresses.
 // Approximation: ignores the knee, which only shifts the curve slightly near threshold.
 export function withoutMakeupGain(ctx: BaseAudioContext, comp: DynamicsCompressorNode): GainNode {
@@ -15,11 +15,15 @@ export function withoutMakeupGain(ctx: BaseAudioContext, comp: DynamicsCompresso
   return trim
 }
 
-// Voice dynamics: evens out loud and quiet moments before the mic gain.
-// Web Audio defaults: threshold -24 dB, knee 30, ratio 12, attack 3 ms, release 250 ms.
+// Gentle voice dynamics: evens out loud and quiet moments without sounding squashed.
+// Expects a voice already leveled to VOICE_LUFS, so the threshold means the same on every mic.
 export function createVoiceCompressor(ctx: BaseAudioContext): DynamicsCompressorNode {
   const comp = ctx.createDynamicsCompressor()
-  // TODO(user): tune threshold / knee / ratio / attack / release for reactions.
+  comp.threshold.value = -24
+  comp.knee.value = 12
+  comp.ratio.value = 3
+  comp.attack.value = 0.01
+  comp.release.value = 0.2
   return comp
 }
 

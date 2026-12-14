@@ -131,3 +131,15 @@ can reuse them. No behaviour change in that commit.
 - Unit (Vitest): countdown sequencing with fake timers (ticks, cancel, fires once), timeline scheduling (`clipStart`), dB/gain helpers, WAV header and sample
   clamping, offset math for the web recorders.
 - Not unit-testable in jsdom: Web Audio graphs, mediabunny, native compose — checked on device.
+
+## Addendum: audio refinement ("present and smooth")
+
+Supersedes the mix graph and the Voz default above, and brings ducking into scope.
+
+- Both platforms record the voice unprocessed; the chain lives in `src/audio/mix.ts`, so preview
+  and export match.
+- Voice and source are each leveled to −18 LUFS (BS.1770). Voice: 90 Hz high-pass, presence at
+  4 kHz ("Brilho da voz"), compressor −24 dB / knee 12 / 3:1 / 10 ms / 200 ms.
+- Source ducks −6 dB under speech: 150 ms attack ahead of the phrase, 300 ms hold, 600 ms release.
+- The final mix is normalized to −14 LUFS before the existing limiter.
+- Voz defaults to 0 dB.

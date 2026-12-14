@@ -3,7 +3,7 @@
 import { Capacitor } from '@capacitor/core'
 import { Share } from '@capacitor/share'
 import { formatDb, VIDEO_RANGE, VOICE_RANGE, type Levels, type SliderRange } from '../src/audio/db'
-import { createMixBus, playClips, renderMix, type MixBus } from '../src/audio/mix'
+import { createMixBus, measureMasterGain, playClips, renderMix, type MixBus } from '../src/audio/mix'
 import type { Take } from '../src/audio/take'
 import { exportNative } from '../src/native/exportNative'
 import { audioContext } from './capture'
@@ -49,6 +49,22 @@ function showLevels() {
     : 'Sem áudio'
 }
 
+// The gain to the target loudness depends on the sliders, so it is measured again after each
+// change. Only the latest measurement is applied.
+let loudnessRequest = 0
+
+function refreshLoudness() {
+  if (!current) return
+  const { take, bus } = current
+  const request = ++loudnessRequest
+  measureMasterGain(take, currentLevels()).then(
+    (gain) => {
+      if (request === loudnessRequest && current?.bus === bus) bus.setMasterGain(gain)
+    },
+    (e: unknown) => showError(e, 'loudness'),
+  )
+}
+
 function setRange(input: HTMLInputElement, range: SliderRange, value: number) {
   input.min = String(range.min)
   input.max = String(range.max)
@@ -71,6 +87,7 @@ export function openEdit(take: Take, initialVideoDb: number): void {
   showLevels()
   showPosition()
   setState('edit')
+  refreshLoudness()
 }
 
 function stopAudio() {
@@ -137,6 +154,11 @@ for (const input of [voiceInput, sourceInput]) {
   input.addEventListener('input', () => {
     current?.bus.setLevels(currentLevels())
     showLevels()
+  })
+  // On release: re-measure, and restart so muting or unmuting the voice updates the ducking.
+  input.addEventListener('change', () => {
+    refreshLoudness()
+    if (!video.paused) startAudio()
   })
 }
 

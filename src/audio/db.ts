@@ -6,22 +6,16 @@ export interface SliderRange {
   default: number
 }
 
-export const VOICE_RANGE: SliderRange = { min: -24, max: 12, default: 6 }
+export const VOICE_RANGE: SliderRange = { min: -24, max: 12, default: 0 }
 export const VIDEO_RANGE: SliderRange = { min: -30, max: 6, default: 0 }
 export const MIC_GAIN_RANGE: SliderRange = { min: -12, max: 12, default: 0 }
 export const VIDEO_LEVEL_RANGE: SliderRange = { min: -30, max: 6, default: -4.5 }
 
 export const dbToGain = (db: number): number => 10 ** (db / 20)
 
-/**
- * Linear gain for a mix slider set to `db`.
- *
- * TODO(user): the bottom of the slider (`range.min`) must be silence (gain 0), and you may
- * snap to exactly 1 when `db` is within less than 1 dB of 0.
- */
+/** Linear gain for a mix slider set to `db`; the bottom of the slider is silence. */
 export function sliderDbToGain(db: number, range: SliderRange): number {
-  void range
-  return dbToGain(db)
+  return db <= range.min ? 0 : dbToGain(db)
 }
 
 export interface Levels {
@@ -29,10 +23,10 @@ export interface Levels {
   videoDb: number
 }
 
-/** `voicePreGainDb` is the mic gain not yet baked into the recorded voice. */
-export function mixGains(levels: Levels, voicePreGainDb: number): { voice: number; source: number } {
+/** `micGainDb` is the "Ganho do mic" setting, on top of the leveled voice. */
+export function mixGains(levels: Levels, micGainDb: number): { voice: number; source: number } {
   return {
-    voice: dbToGain(voicePreGainDb) * sliderDbToGain(levels.voiceDb, VOICE_RANGE),
+    voice: dbToGain(micGainDb) * sliderDbToGain(levels.voiceDb, VOICE_RANGE),
     source: sliderDbToGain(levels.videoDb, VIDEO_RANGE),
   }
 }

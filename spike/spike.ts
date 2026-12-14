@@ -54,7 +54,7 @@ function bindSlider(id: string, format: (v: number) => string, apply: (v: number
 }
 bindSlider('micGain', formatDb, setMicGain)
 bindSlider('videoLevel', formatDb, () => {})
-// Presence boost on the voice to offset the highs iOS voice processing cuts.
+// Presence boost, also offsets the highs iOS voice processing cuts.
 bindSlider('presence', (v) => `${v} dB`, setPresence)
 
 // --- microphone ---
